@@ -1,0 +1,440 @@
+@import "tailwindcss";
+
+/*
+ * Two themes, dark and light, picked by the class on <html>: "dark" or "light" when the visitor chose
+ * one with the toggle (components/theme-toggle.tsx, remembered in localStorage and set before paint by
+ * the script in app/layout.tsx), no class to follow the system setting. That way the page follows the
+ * system even without JavaScript.
+ *
+ * `light:` and `dark:` are exact complements, so a pair like `dark:hidden` / `light:hidden` always
+ * shows exactly one of two elements.
+ */
+@custom-variant light {
+	&:where(.light, .light *) {
+		@slot;
+	}
+	@media (prefers-color-scheme: light) {
+		&:where(:root:not(.dark), :root:not(.dark) *) {
+			@slot;
+		}
+	}
+}
+
+@custom-variant dark {
+	&:where(.dark, .dark *) {
+		@slot;
+	}
+	@media not (prefers-color-scheme: light) {
+		&:where(:root:not(.light), :root:not(.light) *) {
+			@slot;
+		}
+	}
+}
+
+/*
+ * Tokens are named by role so sections never hard-code a color. The values here are the dark theme: a
+ * deep ink with a violet tint and Mailroom's indigo as the one accent. The light theme below redefines
+ * every one of them.
+ *
+ * `m-*` are the Mailroom app's own colors (apps/web/app/globals.css on top of HeroUI's), used by the
+ * drawn app screens (components/mock/*) so they look like the app in the same theme.
+ */
+@theme {
+	--font-sans: var(--font-geist), system-ui, sans-serif;
+	--font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+	--color-page: oklch(0.145 0.014 280);
+	--color-surface: oklch(0.19 0.016 280);
+	--color-surface-sunken: oklch(0.165 0.015 280);
+	--color-code: oklch(0.165 0.015 280);
+
+	--color-ink: #ffffff;
+	--color-ink-body: oklch(0.94 0.008 280);
+	--color-ink-soft: oklch(0.86 0.016 280);
+	--color-ink-card: oklch(0.79 0.022 280);
+	--color-ink-muted: oklch(0.73 0.024 280);
+	--color-ink-dim: oklch(0.71 0.05 278);
+	--color-ink-code: oklch(0.9 0.012 280);
+
+	--color-accent: oklch(0.56 0.21 271);
+	--color-accent-hover: oklch(0.62 0.2 271);
+	--color-accent-bright: oklch(0.76 0.13 274);
+	--color-accent-icon: oklch(0.78 0.12 274);
+	--color-on-accent: #ffffff;
+
+	--color-success-bg: oklch(0.3 0.06 160);
+	--color-success-fg: oklch(0.87 0.15 155);
+	--color-chip: oklch(0.255 0.02 280);
+
+	/* Washes of the accent behind the hero, the self-host block and the closing call to action. */
+	--color-hero-wash: oklch(0.56 0.21 271 / 0.24);
+	--color-block-wash: oklch(0.56 0.21 271 / 0.15);
+	--color-cta-wash: oklch(0.56 0.21 271 / 0.2);
+
+	/* The floating nav, its menus and the quiet (non-accent) buttons. */
+	--color-nav: oklch(0.21 0.02 280 / 0.6);
+	--color-nav-line: oklch(0.75 0.03 280 / 0.12);
+	--color-quiet: oklch(0.75 0.03 280 / 0.1);
+	--color-hover: rgb(255 255 255 / 0.05);
+	--color-line: oklch(0.75 0.03 280 / 0.1);
+
+	/* The copy fields' edge: at rest, on hover, after a copy. */
+	--color-field-line: oklch(0.75 0.03 280 / 0.16);
+	--color-field-line-hover: oklch(0.75 0.03 280 / 0.3);
+	--color-field-line-done: oklch(0.72 0.19 150 / 0.4);
+
+	/* Status badges: domain checks, the self-host rows. */
+	--color-tone-green: oklch(0.79 0.17 152 / 0.14);
+	--color-tone-green-fg: oklch(0.86 0.14 154);
+	--color-tone-green-dot: oklch(0.78 0.18 152);
+	--color-tone-amber: oklch(0.8 0.15 80 / 0.14);
+	--color-tone-amber-fg: oklch(0.87 0.12 85);
+	--color-tone-amber-dot: oklch(0.8 0.16 80);
+	--color-tone-red: oklch(0.7 0.19 22 / 0.14);
+	--color-tone-red-fg: oklch(0.81 0.11 20);
+	--color-tone-violet: oklch(0.6 0.2 285 / 0.16);
+	--color-tone-violet-fg: oklch(0.82 0.1 285);
+	--color-tone-violet-dot: oklch(0.72 0.16 285);
+	--color-tone-gray: oklch(0.75 0.03 280 / 0.12);
+	--color-tone-gray-fg: oklch(0.86 0.016 280);
+	--color-tone-gray-dot: oklch(0.72 0.03 280);
+
+	/* The Mailroom app, dark. */
+	--color-m-bg: oklch(0.155 0.006 270);
+	--color-m-surface: oklch(0.195 0.007 270);
+	--color-m-surface-2: oklch(0.225 0.008 270);
+	--color-m-fg: oklch(0.96 0.003 270);
+	--color-m-muted: oklch(0.69 0.012 270);
+	--color-m-line: oklch(1 0 0 / 0.08);
+	--color-m-default: oklch(0.27 0.008 270);
+	--color-m-field: oklch(0.21 0.007 270);
+	--color-m-accent: oklch(0.68 0.17 268);
+	--color-m-on-accent: oklch(0.16 0.02 268);
+	--color-m-warning: oklch(0.8 0.15 78);
+	--color-m-danger: oklch(0.68 0.19 24);
+	--color-m-success: oklch(0.74 0.16 152);
+
+	--color-star: oklch(0.86 0.016 280);
+	--color-selection: oklch(0.56 0.21 271 / 0.45);
+	--color-selection-ink: #ffffff;
+}
+
+/*
+ * Shadows and edges per theme. Dark has no card shadow (a shadow does not show on the dark ground) and
+ * keeps faint inset rims; light has no rims at all: white surfaces lifted by soft shadows.
+ */
+:root {
+	color-scheme: dark;
+	--edge: inset 0 0 0 1px oklch(0.75 0.03 280 / 0.08);
+	--edge-strong: inset 0 0 0 1px oklch(0.75 0.03 280 / 0.16);
+	--edge-block: inset 0 0 0 1px oklch(0.75 0.03 280 / 0.08);
+	--lift: none;
+	--shadow-nav: 0 10px 30px rgb(4 4 12 / 0.35);
+	--shadow-menu: 0 20px 40px rgb(4 4 12 / 0.5);
+	--shadow-command: 0 10px 30px rgb(4 4 12 / 0.45);
+	--ring-badge: inset 0 0 0 1px oklch(0.72 0.14 274 / 0.26);
+	/* The accent buttons' shadow, the same in both themes. */
+	--shadow-accent: 0 1px 2px oklch(0.56 0.21 271 / 0.3), 0 4px 12px oklch(0.56 0.21 271 / 0.2);
+
+	/* The dark app's surfaces sit close to the page, so the frame's rim and glow carry its edge. */
+	--shot-glow-a: oklch(0.6 0.2 271 / 0.42);
+	--shot-glow-b: oklch(0.56 0.21 285 / 0.2);
+	--shot-frame:
+		0 0 0 1px oklch(0.88 0.05 275 / 0.3), 0 30px 60px -12px rgb(0 0 0 / 0.55),
+		0 50px 140px -20px oklch(0.56 0.21 271 / 0.42);
+	--shot-sidebar-filter: brightness(0.92) saturate(0.9);
+	--shot-shadow:
+		0 0 0 1px oklch(0.88 0.05 275 / 0.1), 0 24px 56px -22px rgb(0 0 0 / 0.7),
+		0 34px 90px -36px oklch(0.56 0.21 271 / 0.45);
+	--cell-shot-shadow: 0 0 0 1px oklch(0.88 0.05 275 / 0.08), 0 -10px 40px -12px rgb(0 0 0 / 0.55);
+}
+
+/*
+ * Light: a faintly violet gray ground with a soft indigo wash, white surfaces, soft shadows instead of
+ * borders, dark slate text and the same indigo, a step deeper where it is text.
+ */
+:root {
+	@variant light {
+		color-scheme: light;
+
+		--color-page: #f4f4f8;
+		--color-surface: #ffffff;
+		--color-surface-sunken: #f7f7fa;
+		--color-code: #ececf3;
+
+		--color-ink: oklch(0.2 0.03 280);
+		--color-ink-body: oklch(0.27 0.03 280);
+		--color-ink-soft: oklch(0.44 0.03 280);
+		--color-ink-card: oklch(0.47 0.03 280);
+		--color-ink-muted: oklch(0.5 0.028 280);
+		--color-ink-dim: oklch(0.56 0.04 278);
+		--color-ink-code: oklch(0.27 0.03 280);
+
+		--color-accent: oklch(0.52 0.22 271);
+		--color-accent-hover: oklch(0.47 0.21 271);
+		--color-accent-bright: oklch(0.5 0.22 271);
+		--color-accent-icon: oklch(0.52 0.22 271);
+
+		--color-success-bg: #e3f4ea;
+		--color-success-fg: #0e6b3b;
+		--color-chip: #ebebf2;
+
+		--color-hero-wash: oklch(0.6 0.2 271 / 0.14);
+		--color-block-wash: oklch(0.6 0.2 271 / 0.08);
+		--color-cta-wash: oklch(0.6 0.2 271 / 0.13);
+
+		--color-nav: rgb(255 255 255 / 0.78);
+		--color-nav-line: transparent;
+		--color-quiet: #ffffff;
+		--color-hover: oklch(0.2 0.03 280 / 0.045);
+		--color-line: transparent;
+
+		--color-field-line: transparent;
+		--color-field-line-hover: transparent;
+		--color-field-line-done: transparent;
+
+		--color-tone-green: #e7f6ee;
+		--color-tone-green-fg: #0e6b3b;
+		--color-tone-green-dot: #16a34a;
+		--color-tone-amber: #fdf3dc;
+		--color-tone-amber-fg: #8a5a00;
+		--color-tone-amber-dot: #e0a100;
+		--color-tone-red: #fdecec;
+		--color-tone-red-fg: #b42318;
+		--color-tone-violet: #efeefd;
+		--color-tone-violet-fg: #4b3fc4;
+		--color-tone-violet-dot: #6d5cf0;
+		--color-tone-gray: #eef0f5;
+		--color-tone-gray-fg: #3b4256;
+		--color-tone-gray-dot: #94a0b8;
+
+		--color-m-bg: #f7f7f8;
+		--color-m-surface: #ffffff;
+		--color-m-surface-2: #f4f4f5;
+		--color-m-fg: oklch(0.21 0.006 285);
+		--color-m-muted: oklch(0.55 0.014 285);
+		--color-m-line: oklch(0.92 0.004 286);
+		--color-m-default: oklch(0.94 0.004 286);
+		--color-m-field: #ffffff;
+		--color-m-accent: oklch(0.58 0.2 268);
+		--color-m-on-accent: oklch(0.99 0 0);
+		--color-m-warning: oklch(0.74 0.16 72);
+		--color-m-danger: oklch(0.6 0.21 25);
+		--color-m-success: oklch(0.6 0.16 152);
+
+		--color-star: oklch(0.65 0.03 280);
+		--color-selection: oklch(0.56 0.21 271 / 0.2);
+		--color-selection-ink: oklch(0.2 0.03 280);
+
+		--edge: none;
+		--edge-strong: 0 1px 2px oklch(0.2 0.03 280 / 0.06), 0 2px 8px oklch(0.2 0.03 280 / 0.04);
+		--edge-block: 0 1px 2px oklch(0.2 0.03 280 / 0.04), 0 4px 16px oklch(0.2 0.03 280 / 0.05);
+		--lift: 0 1px 2px oklch(0.2 0.03 280 / 0.04), 0 4px 16px oklch(0.2 0.03 280 / 0.05);
+		--shadow-nav: 0 1px 2px oklch(0.2 0.03 280 / 0.04), 0 8px 28px oklch(0.2 0.03 280 / 0.07);
+		--shadow-menu: 0 1px 2px oklch(0.2 0.03 280 / 0.06), 0 12px 32px oklch(0.2 0.03 280 / 0.12);
+		--shadow-command: 0 1px 2px oklch(0.2 0.03 280 / 0.05), 0 10px 30px -6px oklch(0.2 0.03 280 / 0.12);
+		--ring-badge: none;
+
+		--shot-glow-a: oklch(0.6 0.2 271 / 0.2);
+		--shot-glow-b: oklch(0.56 0.21 285 / 0.1);
+		--shot-frame:
+			0 1px 2px oklch(0.2 0.03 280 / 0.06), 0 24px 56px -14px oklch(0.2 0.03 280 / 0.2),
+			0 50px 140px -20px oklch(0.56 0.21 271 / 0.22);
+		--shot-sidebar-filter: brightness(0.97) saturate(0.95);
+		--shot-shadow:
+			0 1px 2px oklch(0.2 0.03 280 / 0.05), 0 18px 44px -18px oklch(0.2 0.03 280 / 0.2),
+			0 30px 80px -40px oklch(0.56 0.21 271 / 0.28);
+		--cell-shot-shadow: 0 -6px 24px -10px oklch(0.2 0.03 280 / 0.14);
+	}
+}
+
+@layer base {
+	html {
+		background: var(--color-page);
+	}
+	body {
+		@apply bg-page font-sans text-ink-body antialiased;
+	}
+	a {
+		@apply text-ink-soft transition-colors hover:text-ink;
+	}
+	::selection {
+		background: var(--color-selection);
+		color: var(--color-selection-ink);
+	}
+	:focus-visible {
+		outline: 2px solid var(--color-accent-bright);
+		outline-offset: 2px;
+	}
+}
+
+/* Faint inset rims in dark; nothing in light, where surfaces carry soft shadows instead. */
+@utility hairline {
+	box-shadow: var(--edge);
+}
+
+/* Quiet buttons and menus: a stronger rim in dark, a small control shadow in light. */
+@utility hairline-strong {
+	box-shadow: var(--edge-strong);
+}
+
+/* A block that stands on the page: a rim in dark, a card shadow in light. */
+@utility edge-block {
+	box-shadow: var(--edge-block);
+}
+
+/* Cards on the page: flat in dark, lifted by a soft shadow in light. */
+@utility lift {
+	box-shadow: var(--lift);
+}
+
+/*
+ * ProductShot (components/product-shot.tsx): the app tipped back, the right side further away, the
+ * whole plane turned slightly counter-clockwise. rotateZ comes first so it turns the already-tilted
+ * plane on screen. Tweak --shot-tilt to retune.
+ *
+ * In dark the frame gets a thin light rim and an indigo glow behind it instead of a dark drop shadow
+ * (which would not show on the dark ground); in light a soft shadow and a paler glow. Both end in a
+ * long bottom fade, so the shot dissolves into the page rather than ending on a hard edge.
+ */
+.product-shot {
+	--shot-tilt: rotateZ(-6deg) rotateX(22deg) rotateY(9deg);
+	/* Eased rather than linear, so the shot has no visible line where the fade ends. */
+	--shot-fade-bottom: linear-gradient(
+		to bottom,
+		#000 32%,
+		rgb(0 0 0 / 0.82) 45%,
+		rgb(0 0 0 / 0.55) 56%,
+		rgb(0 0 0 / 0.3) 65%,
+		rgb(0 0 0 / 0.12) 72%,
+		rgb(0 0 0 / 0.03) 77%,
+		transparent 81%
+	);
+	mask-image: var(--shot-fade-bottom), linear-gradient(to right, transparent 0%, #000 5%, #000 94%, transparent 100%);
+	mask-composite: intersect;
+}
+
+/* Phones: the shot runs wider than the screen and is cut on the right, so the text stays legible. */
+@media (width < 40rem) {
+	.product-shot {
+		--shot-tilt: rotateZ(-5deg) rotateX(18deg) rotateY(7deg);
+		mask-image: var(--shot-fade-bottom), linear-gradient(to right, transparent 0%, #000 3%, #000 38%, transparent 56%);
+	}
+}
+
+.product-shot-glow {
+	/* closest-side: both gradients reach zero inside the box, so the mask's edge never cuts them. */
+	background:
+		radial-gradient(closest-side at 54% 42%, var(--shot-glow-a), transparent),
+		radial-gradient(closest-side at 38% 58%, var(--shot-glow-b), transparent);
+	filter: blur(24px);
+}
+
+.product-shot-stage {
+	perspective: 2000px;
+}
+
+.product-shot-tilt {
+	transform-style: preserve-3d;
+	transform: var(--shot-tilt);
+	animation: product-shot-rise 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.product-shot-layer {
+	box-shadow: var(--shot-frame);
+}
+
+/* The sidebar sits a step back, slightly out to the left and a little dimmer, so the main area overlaps it. */
+.product-shot-sidebar {
+	transform: translate3d(-1.6cqw, 1.8cqw, -80px);
+	filter: var(--shot-sidebar-filter);
+}
+
+.product-shot-main {
+	transform: translate3d(0, 0, 0);
+}
+
+@keyframes product-shot-rise {
+	from {
+		opacity: 0;
+		transform: translateY(40px) var(--shot-tilt);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.product-shot-tilt {
+		animation: none;
+	}
+}
+
+/*
+ * A drawn app screen that scales with its box: it is laid out at 1280 design pixels wide, and every
+ * Tailwind size inside (spacing, text, radii) is a share of the box's width. Spacing and text sizes are
+ * CSS variables in Tailwind 4, so redefining them here is all it takes. The box needs
+ * `container-type: inline-size` on an ancestor (cqw measures it).
+ */
+.scaled-ui {
+	--u: calc(100cqw / 1280);
+	--spacing: calc(var(--u) * 4);
+	--text-xs: calc(var(--u) * 12);
+	--text-sm: calc(var(--u) * 14);
+	--text-base: calc(var(--u) * 16);
+	--text-lg: calc(var(--u) * 18);
+	--text-xl: calc(var(--u) * 20);
+	--radius-sm: calc(var(--u) * 4);
+	--radius-md: calc(var(--u) * 6);
+	--radius-lg: calc(var(--u) * 8);
+	--radius-xl: calc(var(--u) * 12);
+	font-size: var(--text-base);
+	line-height: 1.5;
+}
+
+/*
+ * Drawn app screens in sections (components/shot.tsx): rounded, a drop shadow and a faint indigo glow,
+ * like the hero shot's.
+ */
+.shot {
+	box-shadow: var(--shot-shadow);
+}
+
+/* Tall screens end in a fade instead of a hard cut. */
+.shot-fade {
+	mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+}
+
+/* Wide screens on phones: cut on the right, with a fade. */
+@media (width < 40rem) {
+	.shot-phone-cut {
+		border-top-right-radius: 0;
+		border-bottom-right-radius: 0;
+		mask-image: linear-gradient(to right, #000 80%, transparent 100%);
+	}
+}
+
+/* A screen at the bottom of a bento cell: it runs off the cell's bottom edge, so the shadow only goes up. */
+.cell-shot {
+	box-shadow: var(--cell-shot-shadow);
+}
+
+/*
+ * Blocks rise in as they scroll into view, driven by the scroll position in CSS: no script, and
+ * where scroll timelines are missing (or motion is reduced) nothing animates. The animation only
+ * runs while the block's top edge enters the viewport (fill-mode none), so a block below the fold
+ * is already in its final state: full-page screenshots and pages without JavaScript show everything.
+ */
+@supports (animation-timeline: view()) {
+	@media (prefers-reduced-motion: no-preference) {
+		.rise {
+			animation: rise linear none;
+			animation-timeline: view();
+			animation-range: entry 0% entry 140px;
+		}
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		translate: 0 24px;
+	}
+}

@@ -17,6 +17,7 @@ Self-hosted mail client for running several projects (brands, clients, domains) 
 ```
 apps/server     Bun. src/api.ts (Elysia HTTP API) and src/worker.ts (IMAP sync, sending, health checks)
 apps/web        Next.js 16 + HeroUI v3. The UI, plus a /api/* proxy to the API service
+apps/site       Next.js 16. The marketing site (landing page), static, its own image
 apps/mac        Native SwiftUI app for macOS (not deployed, built locally)
 packages/shared Types used by the server and the web app
 packages/sdk    mailroom-sdk on npm: send, listen for new mail, reply, verify webhooks

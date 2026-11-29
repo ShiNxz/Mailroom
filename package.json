@@ -9,6 +9,8 @@
 		"worker:dev": "bun run --cwd apps/server worker:dev",
 		"web:dev": "bun run --cwd apps/web dev",
 		"web:build": "bun run --cwd apps/web build",
+		"site:dev": "bun run --cwd apps/site dev",
+		"site:build": "bun run --cwd apps/site build",
 		"db:generate": "bun run --cwd apps/server db:generate",
 		"typecheck": "bun run --filter '*' typecheck",
 		"lint": "biome check .",

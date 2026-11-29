@@ -1,11 +1,17 @@
 {
-  "version": "0.0.1",
-  "configurations": [
-    {
-      "name": "web",
-      "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "--cwd", "apps/web", "dev"],
-      "port": 3150
-    }
-  ]
+	"version": "0.0.1",
+	"configurations": [
+		{
+			"name": "web",
+			"runtimeExecutable": "bun",
+			"runtimeArgs": ["run", "--cwd", "apps/web", "dev"],
+			"port": 3150
+		},
+		{
+			"name": "site",
+			"runtimeExecutable": "bun",
+			"runtimeArgs": ["run", "--cwd", "apps/site", "dev"],
+			"port": 3160
+		}
+	]
 }
