@@ -6,6 +6,9 @@ import { runMigrations } from './db'
 import { env } from './env'
 import { HttpError } from './lib/http'
 import { log } from './lib/log'
+import { setAppHandler } from './mcp/common'
+import { oauthRoutes } from './mcp/oauth'
+import { mcpRoutes } from './mcp/server'
 import { adminRoutes } from './routes/admin'
 import { appRoutes } from './routes/app'
 import { authRoutes } from './routes/auth'
@@ -56,6 +59,9 @@ const app = new Elysia()
 	.use(eventRoutes)
 	.use(tokenRoutes)
 	.use(appRoutes)
+	// AI apps over MCP: OAuth to connect, then the MCP endpoint (its tools call the routes above in-process)
+	.use(oauthRoutes)
+	.use(mcpRoutes)
 	.listen({
 		port: env.port,
 		hostname: '0.0.0.0',
@@ -64,6 +70,7 @@ const app = new Elysia()
 		idleTimeout: 0,
 	})
 
+setAppHandler(request => app.handle(request))
 log.info('api listening', { port: app.server?.port })
 if (!env.publicUrl)
 	log.warn(

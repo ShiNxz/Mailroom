@@ -48,9 +48,9 @@ function splitList(s: string) {
 	return out.map(x => x.trim()).filter(Boolean)
 }
 
-type AddressInput = string | (string | { name?: string; address: string })[] | undefined
+export type AddressInput = string | (string | { name?: string; address: string })[] | undefined
 
-function addresses(input: AddressInput): Address[] {
+export function addresses(input: AddressInput): Address[] {
 	if (!input) return []
 	const list = typeof input === 'string' ? splitList(input) : input
 	const out = list.flatMap(item =>

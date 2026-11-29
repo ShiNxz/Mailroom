@@ -11,8 +11,6 @@ import {
 	Label,
 	ListBox,
 	Modal,
-	Radio,
-	RadioGroup,
 	Select,
 	TextField,
 } from '@heroui/react'
@@ -24,6 +22,7 @@ import useSWR from 'swr'
 import { IconButton } from '@/components/ui'
 import { api, fetcher, useBootstrap } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
+import { MailboxScope, useMailboxScope } from './MailboxScope'
 import { Section } from './Section'
 
 type TokenRow = ApiToken & { failedDeliveries: number }
@@ -36,7 +35,7 @@ const EXPIRY = [
 ] as const
 
 /** Copies `value`; the icon turns into a check for a moment. */
-function CopyButton({ value, what }: { value: string; what: string }) {
+export function CopyButton({ value, what }: { value: string; what: string }) {
 	const [copied, setCopied] = useState(false)
 	useEffect(() => {
 		if (!copied) return
@@ -58,7 +57,7 @@ function CopyButton({ value, what }: { value: string; what: string }) {
 	)
 }
 
-function CopyField({ label, value }: { label: string; value: string }) {
+export function CopyField({ label, value }: { label: string; value: string }) {
 	return (
 		<div className="flex flex-col gap-1">
 			<span className="text-xs font-medium text-muted">{label}</span>
@@ -71,7 +70,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
 }
 
 /** A code block with a copy button that stays in the corner while the code scrolls sideways. */
-function CodeBlock({ label, what, value }: { label: string; what: string; value: string }) {
+export function CodeBlock({ label, what, value }: { label: string; what: string; value: string }) {
 	return (
 		<div className="flex flex-col gap-1">
 			<span className="text-xs font-medium text-muted">{label}</span>
@@ -266,27 +265,28 @@ support.on('message', async msg => {
 }
 
 function NewTokenDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (t: NewApiToken) => void }) {
-	const { data: boot } = useBootstrap()
 	const [name, setName] = useState('')
 	const [canRead, setCanRead] = useState(true)
 	const [canSend, setCanSend] = useState(true)
-	const [scopeType, setScopeType] = useState<'all' | 'selected'>('all')
-	const [projectIds, setProjectIds] = useState<string[]>([])
-	const [mailboxIds, setMailboxIds] = useState<string[]>([])
+	const scope = useMailboxScope()
 	const [expiry, setExpiry] = useState<string>('90')
 	const [webhookUrl, setWebhookUrl] = useState('')
 	const [busy, setBusy] = useState(false)
-	const projects = boot?.projects ?? []
-	const toggle = (list: string[], id: string, on: boolean) => (on ? [...list, id] : list.filter(x => x !== id))
 
 	const create = async () => {
 		setBusy(true)
 		try {
-			const scope: TokenScope = scopeType === 'all' ? { type: 'all' } : { type: 'selected', projectIds, mailboxIds }
 			const days = EXPIRY.find(e => e.id === expiry)?.days ?? null
 			onCreated(
 				await api<NewApiToken>('/tokens', {
-					body: { name, canRead, canSend, scope, expiresInDays: days, webhookUrl: webhookUrl.trim() || null },
+					body: {
+						name,
+						canRead,
+						canSend,
+						scope: scope.scope,
+						expiresInDays: days,
+						webhookUrl: webhookUrl.trim() || null,
+					},
 				}),
 			)
 		} catch (err) {
@@ -332,68 +332,7 @@ function NewTokenDialog({ onClose, onCreated }: { onClose: () => void; onCreated
 							</div>
 						</div>
 
-						<RadioGroup value={scopeType} onChange={v => setScopeType(v as 'all' | 'selected')}>
-							<Label>Mailboxes</Label>
-							{/* Radio.Content is the clickable label: it wraps the control and the label */}
-							<Radio value="all">
-								<Radio.Content>
-									<Radio.Control>
-										<Radio.Indicator />
-									</Radio.Control>
-									<Label>All my mailboxes</Label>
-								</Radio.Content>
-								<Description>Including ones you get access to later</Description>
-							</Radio>
-							<Radio value="selected">
-								<Radio.Content>
-									<Radio.Control>
-										<Radio.Indicator />
-									</Radio.Control>
-									<Label>Only the projects or mailboxes I pick</Label>
-								</Radio.Content>
-							</Radio>
-						</RadioGroup>
-
-						{scopeType === 'selected' && (
-							<div className="flex max-h-64 flex-col gap-3 overflow-y-auto rounded-xl border border-separator p-3">
-								{projects.map(p => {
-									const whole = projectIds.includes(p.id)
-									return (
-										<div key={p.id} className="flex flex-col gap-1.5">
-											<Checkbox isSelected={whole} onChange={on => setProjectIds(l => toggle(l, p.id, on))}>
-												<Checkbox.Content>
-													<Checkbox.Control>
-														<Checkbox.Indicator />
-													</Checkbox.Control>
-													<span className="inline-flex items-center gap-1.5 text-sm font-medium">
-														<span className="size-2 rounded-[3px]" style={{ background: p.color }} />
-														{p.name}
-														<span className="font-normal text-muted">· every mailbox</span>
-													</span>
-												</Checkbox.Content>
-											</Checkbox>
-											<div className="flex flex-col gap-1 pl-6">
-												{p.mailboxes.map(m => (
-													<Checkbox
-														key={m.id}
-														isSelected={whole || mailboxIds.includes(m.id)}
-														isDisabled={whole}
-														onChange={on => setMailboxIds(l => toggle(l, m.id, on))}
-													>
-														<Checkbox.Content>
-															<Checkbox.Control>
-																<Checkbox.Indicator />
-															</Checkbox.Control>
-															<span className="text-sm">{m.address}</span>
-														</Checkbox.Content>
-													</Checkbox>
-												))}
-											</div>
-										</div>
-									)
-								})}
-							</div>
-						)}
+						<MailboxScope state={scope} />
 
 						<div className="grid gap-4 sm:grid-cols-[160px_1fr]">
 							<Select value={expiry} onChange={v => setExpiry(String(v))}>
@@ -424,13 +363,7 @@ function NewTokenDialog({ onClose, onCreated }: { onClose: () => void; onCreated
 						<Button slot="close" variant="secondary">
 							Cancel
 						</Button>
-						<Button
-							onPress={() => void create()}
-							isPending={busy}
-							isDisabled={
-								(!canRead && !canSend) || (scopeType === 'selected' && !projectIds.length && !mailboxIds.length)
-							}
-						>
+						<Button onPress={() => void create()} isPending={busy} isDisabled={(!canRead && !canSend) || scope.empty}>
 							Create token
 						</Button>
 					</Modal.Footer>

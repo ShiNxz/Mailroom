@@ -1,5 +1,6 @@
 import {
 	Bell,
+	Bot,
 	FileText,
 	KeyRound,
 	type LucideIcon,
@@ -70,6 +71,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 	{
 		label: 'Developers',
 		pages: [
+			{
+				href: '/settings/ai',
+				label: 'AI assistants',
+				icon: Bot,
+				description:
+					'Connect Claude, ChatGPT, Cursor and other AI apps to your mail over MCP. You choose what each one may do and which mailboxes it sees.',
+			},
 			{
 				href: '/settings/api',
 				label: 'API tokens',

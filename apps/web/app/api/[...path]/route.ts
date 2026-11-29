@@ -14,6 +14,9 @@ const FORWARDED_REQUEST_HEADERS = [
 	'user-agent',
 	'last-event-id',
 	'origin',
+	// MCP (AI apps): the protocol version they speak
+	'mcp-protocol-version',
+	'mcp-session-id',
 ]
 // fetch() already decoded the body, and Node sets its own framing headers
 const DROPPED_RESPONSE_HEADERS = new Set([
@@ -41,6 +44,8 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
 	}
 	// Tells the API whether to mark the session cookie Secure, and who the client is for login throttling
 	headers.set('x-forwarded-proto', request.headers.get('x-forwarded-proto') ?? url.protocol.replace(':', ''))
+	// The domain this was reached on: the API builds the OAuth and MCP URLs it hands AI apps from it
+	headers.set('x-forwarded-host', request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? url.host)
 	const ip =
 		request.headers.get('cf-connecting-ip') ??
 		request.headers.get('x-forwarded-for') ??
@@ -73,4 +78,5 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
 	return new Response(upstream.body, { status: upstream.status, headers: out })
 }
 
-export { proxy as GET, proxy as POST, proxy as PUT, proxy as PATCH, proxy as DELETE }
+// OPTIONS: AI apps' CORS preflight to the OAuth endpoints
+export { proxy as GET, proxy as POST, proxy as PUT, proxy as PATCH, proxy as DELETE, proxy as OPTIONS }

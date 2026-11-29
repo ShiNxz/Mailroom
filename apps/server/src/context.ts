@@ -32,14 +32,19 @@ const ANY_TOKEN: Rule[] = [
 const READ: Rule[] = [
 	['GET', /^\/threads$/],
 	['GET', /^\/threads\/[^/]+$/],
-	['POST', /^\/threads\/actions$/],
 	['GET', /^\/messages$/],
 	['GET', /^\/messages\/[^/]+$/],
-	['PATCH', /^\/messages\/[^/]+$/],
 	['GET', /^\/messages\/[^/]+\/attachments\/[^/]+$/],
 	['GET', /^\/messages\/[^/]+\/raw$/],
 	['GET', /^\/contacts$/],
 ]
+// Marking read, starring, archiving: an API token that reads may do it; an AI app needs more than read only
+const ORGANIZE: Rule[] = [
+	['POST', /^\/threads\/actions$/],
+	['PATCH', /^\/messages\/[^/]+$/],
+]
+// AI apps (MCP) that may write drafts: they land in the person's Drafts in Mailroom
+const DRAFT: Rule[] = [['PUT', /^\/drafts\/[a-z0-9]{16}$/]]
 const SEND: Rule[] = [
 	['POST', /^\/messages$/],
 	['POST', /^\/messages\/[^/]+\/reply$/],
@@ -56,6 +61,17 @@ function checkTokenAccess(token: ApiTokenRow, method: string, path: string) {
 	if (matches(ANY_TOKEN, method, path)) return
 	if (matches(READ, method, path)) {
 		if (!token.canRead) throw new HttpError(403, 'This token cannot read mail', 'token_permission')
+		return
+	}
+	const mcp = token.kind === 'mcp'
+	if (matches(ORGANIZE, method, path)) {
+		if (!token.canRead || (mcp && !token.canDraft && !token.canSend))
+			throw new HttpError(403, 'This connection is read only. Connect it again with more access.', 'token_permission')
+		return
+	}
+	if (matches(DRAFT, method, path)) {
+		if (!mcp || (!token.canDraft && !token.canSend))
+			throw new HttpError(403, 'This connection cannot write drafts', 'token_permission')
 		return
 	}
 	if (matches(SEND, method, path)) {

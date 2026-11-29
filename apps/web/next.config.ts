@@ -11,6 +11,20 @@ const config: NextConfig = {
 	turbopack: { root },
 	transpilePackages: ['@mailroom/shared'],
 	poweredByHeader: false,
+	// AI apps find Mailroom's OAuth (to connect over MCP) at the standard addresses, served by the API
+	async rewrites() {
+		return [
+			{
+				source: '/.well-known/oauth-protected-resource/:path*',
+				destination: '/api/oauth/metadata/protected-resource',
+			},
+			{
+				source: '/.well-known/oauth-authorization-server/:path*',
+				destination: '/api/oauth/metadata/authorization-server',
+			},
+			{ source: '/.well-known/openid-configuration', destination: '/api/oauth/metadata/authorization-server' },
+		]
+	},
 	async headers() {
 		return [
 			{

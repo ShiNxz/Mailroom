@@ -106,7 +106,12 @@ export const recoveryCodes = pgTable(
 
 export type TokenScope = { type: 'all' } | { type: 'selected'; projectIds: string[]; mailboxIds: string[] }
 
-/** API tokens for apps (the SDK). Stored as sha256; the token is shown once. */
+/**
+ * API tokens for apps (the SDK), and AI apps connected over MCP. Stored as sha256; an API token is shown
+ * once. An MCP connection (kind 'mcp') is one row too: the OAuth access token is its token_hash and lasts
+ * an hour, the refresh token (refresh_hash) gets a new pair, and expires_at is when the connection lapses
+ * unless it's used.
+ */
 export const apiTokens = pgTable(
 	'api_tokens',
 	{
@@ -114,13 +119,20 @@ export const apiTokens = pgTable(
 		userId: text('user_id')
 			.notNull()
 			.references(() => users.id, { onDelete: 'cascade' }),
+		kind: text('kind').$type<'api' | 'mcp'>().notNull().default('api'),
 		name: text('name').notNull(),
 		tokenHash: text('token_hash').notNull().unique(),
 		/** The first characters, to recognise a token in the list */
 		prefix: text('prefix').notNull(),
 		canRead: boolean('can_read').notNull().default(true),
 		canSend: boolean('can_send').notNull().default(true),
+		/** MCP: may write drafts and organize mail (sending implies it) */
+		canDraft: boolean('can_draft').notNull().default(false),
 		scope: jsonb('scope').$type<TokenScope>().notNull(),
+		/** MCP: the AI app this connection belongs to */
+		clientId: text('client_id').references(() => oauthClients.id, { onDelete: 'cascade' }),
+		refreshHash: text('refresh_hash').unique(),
+		accessExpiresAt: ts('access_expires_at'),
 		webhookUrl: text('webhook_url'),
 		/** Encrypted with APP_SECRET: it signs every webhook delivery */
 		webhookSecret: text('webhook_secret'),
@@ -131,6 +143,40 @@ export const apiTokens = pgTable(
 	},
 	t => [index('api_tokens_user_idx').on(t.userId)],
 )
+
+/**
+ * AI apps that registered themselves for MCP (OAuth dynamic client registration). Anyone can register,
+ * so a client nobody approved is removed after a day.
+ */
+export const oauthClients = pgTable('oauth_clients', {
+	id: id(),
+	name: text('name').notNull(),
+	uri: text('uri'),
+	redirectUris: jsonb('redirect_uris').$type<string[]>().notNull(),
+	/** First approved by someone; until then it's cleaned up after a day */
+	approvedAt: ts('approved_at'),
+	createdAt: createdAt(),
+})
+
+/** OAuth authorization codes: the consent someone gave, swapped for tokens within 5 minutes, once. */
+export const oauthCodes = pgTable('oauth_codes', {
+	id: id(),
+	codeHash: text('code_hash').notNull().unique(),
+	clientId: text('client_id')
+		.notNull()
+		.references(() => oauthClients.id, { onDelete: 'cascade' }),
+	userId: text('user_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	redirectUri: text('redirect_uri').notNull(),
+	codeChallenge: text('code_challenge').notNull(),
+	canDraft: boolean('can_draft').notNull(),
+	canSend: boolean('can_send').notNull(),
+	scope: jsonb('scope').$type<TokenScope>().notNull(),
+	expiresAt: ts('expires_at').notNull(),
+	usedAt: ts('used_at'),
+	createdAt: createdAt(),
+})
 
 /**
  * A browser or installed app that gets push notifications for new mail. Tied to the session that turned it

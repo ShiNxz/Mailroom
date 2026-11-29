@@ -90,6 +90,9 @@ export async function apiTokenAuth(token: string | null): Promise<{ user: UserRo
 		.limit(1)
 	if (!row || row.user.disabled) return null
 	if (row.token.expiresAt && row.token.expiresAt.getTime() < Date.now()) return null
+	// An MCP access token lasts an hour; the AI app gets a new one with its refresh token
+	if (row.token.kind === 'mcp' && (!row.token.accessExpiresAt || row.token.accessExpiresAt.getTime() < Date.now()))
+		return null
 	if (!row.token.lastUsedAt || Date.now() - row.token.lastUsedAt.getTime() > 60_000) {
 		await db.update(schema.apiTokens).set({ lastUsedAt: new Date() }).where(eq(schema.apiTokens.id, row.token.id))
 	}

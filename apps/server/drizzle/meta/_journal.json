@@ -29,6 +29,13 @@
       "when": 1795529064605,
       "tag": "0003_push_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795983321073,
+      "tag": "0004_mcp",
+      "breakpoints": true
     }
   ]
 }

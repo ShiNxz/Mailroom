@@ -10,7 +10,7 @@ import { decryptSecret, encryptSecret } from '../lib/crypto'
 import { HttpError, notFound } from '../lib/http'
 import { randomToken, sha256 } from '../lib/ids'
 
-// API tokens for apps. Only a signed-in person (passed a second factor) manages them; a token can't
+// API tokens for apps (AI apps connected over MCP are listed in routes/mcp.ts). Only a signed-in person (passed a second factor) manages them; a token can't
 // create or see other tokens. The secret is shown once and stored as a hash.
 
 const MAX_TOKENS = 50
@@ -41,7 +41,10 @@ const ScopeT = t.Union([
 ])
 
 /** A token may only reach what its owner can reach today. */
-async function checkScope(user: Parameters<typeof accessibleMailboxIds>[0], scope: TokenScope): Promise<TokenScope> {
+export async function checkScope(
+	user: Parameters<typeof accessibleMailboxIds>[0],
+	scope: TokenScope,
+): Promise<TokenScope> {
 	if (scope.type === 'all') return scope
 	const projectIds = [...new Set(scope.projectIds)]
 	const mailboxIds = [...new Set(scope.mailboxIds)]
@@ -61,7 +64,14 @@ async function ownToken(userId: string, id: string) {
 	const [row] = await db
 		.select()
 		.from(schema.apiTokens)
-		.where(and(eq(schema.apiTokens.id, id), eq(schema.apiTokens.userId, userId), isNull(schema.apiTokens.revokedAt)))
+		.where(
+			and(
+				eq(schema.apiTokens.id, id),
+				eq(schema.apiTokens.userId, userId),
+				eq(schema.apiTokens.kind, 'api'),
+				isNull(schema.apiTokens.revokedAt),
+			),
+		)
 	if (!row) throw notFound('No such token')
 	return row
 }
@@ -72,7 +82,9 @@ export const tokenRoutes = new Elysia({ prefix: '/tokens' })
 		const rows = await db
 			.select()
 			.from(schema.apiTokens)
-			.where(and(eq(schema.apiTokens.userId, user.id), isNull(schema.apiTokens.revokedAt)))
+			.where(
+				and(eq(schema.apiTokens.userId, user.id), eq(schema.apiTokens.kind, 'api'), isNull(schema.apiTokens.revokedAt)),
+			)
 			.orderBy(desc(schema.apiTokens.createdAt))
 		const failing = rows.length
 			? await db
@@ -100,7 +112,13 @@ export const tokenRoutes = new Elysia({ prefix: '/tokens' })
 			const [n] = await db
 				.select({ n: count() })
 				.from(schema.apiTokens)
-				.where(and(eq(schema.apiTokens.userId, user.id), isNull(schema.apiTokens.revokedAt)))
+				.where(
+					and(
+						eq(schema.apiTokens.userId, user.id),
+						eq(schema.apiTokens.kind, 'api'),
+						isNull(schema.apiTokens.revokedAt),
+					),
+				)
 			if ((n?.n ?? 0) >= MAX_TOKENS)
 				throw new HttpError(400, `You can have up to ${MAX_TOKENS} tokens. Revoke one first.`)
 			if (!body.canRead && !body.canSend) throw new HttpError(400, 'Give the token read access, send access or both')

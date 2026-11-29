@@ -11,6 +11,7 @@ Self-hosted mail client for running several projects (brands, clients, domains) 
 - People: owner, admins, members with per-project or per-mailbox access
 - Sign-in security: every account needs a passkey (Touch ID, Face ID, Windows Hello, security keys) or an authenticator app, with recovery codes
 - API tokens and `mailroom-sdk`: apps send and receive mail through Mailroom instead of SMTP and IMAP (see `packages/sdk`)
+- AI assistants over MCP: connect Claude, ChatGPT, Cursor, VS Code, Claude Code and others with one URL (see below)
 - Safe reading: HTML is sanitized and shown in a sandboxed iframe, remote images blocked until you allow them
 
 ```
@@ -30,6 +31,14 @@ The worker keeps two IMAP connections per mailbox. `watch` sits in IDLE on INBOX
 Sending goes through the mailbox's own SMTP server, so the domain's SPF and DKIM stay valid. Every send waits in the `outbox` table for the undo window (or until its scheduled time), then the worker sends it and saves a copy to Sent.
 
 Only one worker runs at a time (Postgres advisory lock), so a deploy that briefly runs two is safe.
+
+## AI assistants (MCP)
+
+Settings > AI assistants gives each person the server URL, `https://<your domain>/api/mcp`, with one-click setup for Claude, Cursor and VS Code and the steps or commands for ChatGPT, Claude Code, Codex, Gemini CLI and Windsurf.
+
+The app finds Mailroom's OAuth by itself from the endpoint's 401 (`/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, served by the API through the web app), registers itself, and sends the person to `/oauth/authorize`. There they sign in as usual (passkey or authenticator) and pick what the app may do: Read only, Read and write drafts, or Read and send, and which mailboxes it sees. PKCE is required; access tokens last an hour and refresh tokens rotate; a connection lapses after 30 days without use. Each connection is a row in `api_tokens` (kind `mcp`), so every tool call goes through the same scope and permission checks as an API token. Disconnecting in Settings takes effect on the app's next request.
+
+Tools: `list_mailboxes`, `search_threads`, `get_thread`, `list_contacts`, `update_threads` (read, star, archive, trash, spam), `create_draft`, `send_email`, `reply`, `cancel_send`. Sends from an AI wait in the outbox for the person's undo time, at least 10 seconds. Code: `apps/server/src/mcp`. Apps without OAuth can use an API token as the bearer instead.
 
 ## Local dev
 
