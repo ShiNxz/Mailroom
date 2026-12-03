@@ -1,6 +1,6 @@
 import type { Address, MailboxStatus, SpecialUse } from '@mailroom/shared'
 import { and, asc, count, eq, gte, inArray, notInArray, sql } from 'drizzle-orm'
-import type { FetchMessageObject, FetchQueryObject, ImapFlow, MailboxObject } from 'imapflow'
+import type { FetchMessageObject, FetchOptions, FetchQueryObject, ImapFlow, MailboxObject } from 'imapflow'
 import { db, schema } from '../db'
 import { errorMessage, log } from '../lib/log'
 import { recordMailEvent } from '../events/mail-events'
@@ -67,6 +67,15 @@ const RETRY: Record<ConnectionFailure, [number, number]> = {
 // A timeout on settings that worked before is almost always a firewall on the mail server's side
 const BLOCKED =
 	"The server stopped answering. These settings worked before, so its firewall has probably blocked this Mailroom server's IP address. Ask the mail host to unblock it. Mailroom keeps retrying."
+
+/**
+ * client.fetch without the rows that are about other messages. While a FETCH runs, the server also
+ * passes on flag changes other sessions make in the folder (an import, a phone marking mail read) as
+ * FETCH rows of their own with no UID. The next flag sync picks those changes up.
+ */
+async function* fetchRows(client: ImapFlow, range: string, query: FetchQueryObject, options?: FetchOptions) {
+	for await (const m of client.fetch(range, query, options)) if (m.uid) yield m
+}
 
 type Task = { run: (client: ImapFlow) => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: unknown) => void }
 
@@ -297,7 +306,9 @@ export class MailboxSync {
 				.where(and(eq(schema.folders.mailboxId, this.mailbox.id), eq(schema.folders.specialUse, 'inbox')))
 			if (inbox) {
 				this.dirty.add(inbox.id)
-				this.wake()
+				// Only the running loop is woken. While ops is down this would cut the reconnect wait short:
+				// an import into the inbox made it reconnect every second.
+				if (this.ops) this.wake()
 			}
 		}
 		client.on('exists', () => void markInbox())
@@ -516,7 +527,8 @@ export class MailboxSync {
 		const updates: { uid: number; flags: Set<string> }[] = []
 		if (condstore && f.highestModseq) {
 			if (BigInt(f.highestModseq) >= (box.highestModseq as bigint)) return
-			for await (const m of client.fetch(
+			for await (const m of fetchRows(
+				client,
 				'1:*',
 				{ uid: true, flags: true },
 				{ uid: true, changedSince: BigInt(f.highestModseq) },
@@ -525,7 +537,7 @@ export class MailboxSync {
 		} else {
 			// Without CONDSTORE: the newest 500 messages, where flag changes almost always are
 			const from = Math.max(1, box.exists - 499)
-			for await (const m of client.fetch(`${from}:*`, { uid: true, flags: true }))
+			for await (const m of fetchRows(client, `${from}:*`, { uid: true, flags: true }))
 				if (m.flags) updates.push({ uid: m.uid, flags: m.flags })
 		}
 		if (condstore)
@@ -575,7 +587,7 @@ export class MailboxSync {
 	 */
 	private async fetchMessages(client: ImapFlow, f: FolderRow, range: string, byUid: boolean) {
 		const metas: FetchMessageObject[] = []
-		for await (const m of client.fetch(range, FETCH_QUERY, { uid: byUid })) {
+		for await (const m of fetchRows(client, range, FETCH_QUERY, { uid: byUid })) {
 			// "n:*" returns the newest message even when n is above it
 			if (byUid && f.maxUid && m.uid <= f.maxUid) continue
 			metas.push(m)
@@ -583,14 +595,16 @@ export class MailboxSync {
 		return this.storeFetched(client, f, metas)
 	}
 
-	private async storeFetched(client: ImapFlow, f: FolderRow, metas: FetchMessageObject[]) {
+	private async storeFetched(client: ImapFlow, f: FolderRow, fetched: FetchMessageObject[]) {
+		// A flag change for a message in the range can come as a second row with a UID but no envelope
+		const metas = fetched.filter(m => m.envelope)
 		if (!metas.length) return { inserted: [] as { id: string }[], uids: [] as number[] }
 		const small = metas.filter(m => (m.size ?? 0) <= SMALL_MESSAGE)
 		const large = metas.filter(m => (m.size ?? 0) > SMALL_MESSAGE)
 		const sources = new Map<number, Buffer>()
 		for (let i = 0; i < small.length; i += 25) {
 			const uids = small.slice(i, i + 25).map(m => m.uid)
-			for await (const m of client.fetch(uids.join(','), { uid: true, source: true }, { uid: true }))
+			for await (const m of fetchRows(client, uids.join(','), { uid: true, source: true }, { uid: true }))
 				if (m.source) sources.set(m.uid, m.source)
 		}
 		const rows = []
@@ -651,7 +665,7 @@ export class MailboxSync {
 			const batch = queue.splice(0, BACKFILL_BATCH)
 			if (batch.length) {
 				const metas: FetchMessageObject[] = []
-				for await (const m of client.fetch(batch.join(','), FETCH_QUERY, { uid: true })) metas.push(m)
+				for await (const m of fetchRows(client, batch.join(','), FETCH_QUERY, { uid: true })) metas.push(m)
 				await this.storeFetched(client, f, metas)
 			}
 			const done = queue.length === 0
