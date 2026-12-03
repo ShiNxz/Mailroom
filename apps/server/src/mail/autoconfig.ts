@@ -1,5 +1,6 @@
 import { resolveMx, resolveSrv } from 'node:dns/promises'
 import type { AutoconfigResult, Security } from '@mailroom/shared'
+import { certificateHostFor } from './connect'
 import { providerForMx } from './providers'
 
 // Guesses IMAP/SMTP settings for an address, the way mail apps do: a known provider from the MX
@@ -150,7 +151,10 @@ export async function autoconfigure(addressInput: string): Promise<AutoconfigRes
 		}
 
 	// cPanel, Plesk, DirectAdmin and most shared hosting answer on mail.<domain>
-	const host = mxHosts[0] && !provider ? mxHosts[0].replace(/\.$/, '') : `mail.${domain}`
+	const guessed = mxHosts[0] && !provider ? mxHosts[0].replace(/\.$/, '') : `mail.${domain}`
+	// ...often with a certificate for the server's own name, which is then the host that works
+	const certHost = await certificateHostFor(guessed, 993)
+	const host = certHost ?? guessed
 	return {
 		source: 'guess',
 		provider: provider?.name ?? null,
@@ -163,6 +167,9 @@ export async function autoconfigure(addressInput: string): Promise<AutoconfigRes
 		username: address,
 		saveSent: true,
 		note:
-			provider?.note ?? "These are guesses based on the MX record. Check them against your host's mail settings page.",
+			provider?.note ??
+			(certHost
+				? `These are guesses based on the MX record. ${guessed} presents a certificate for ${certHost}, so that is the host. Check them against your host's mail settings page.`
+				: "These are guesses based on the MX record. Check them against your host's mail settings page."),
 	}
 }

@@ -5,7 +5,15 @@ import { db, schema } from '../db'
 import { errorMessage, log } from '../lib/log'
 import { recordMailEvent } from '../events/mail-events'
 import { publishEvent } from '../lib/redis'
-import { describeConnectionError, imapClient, type MailboxRow, settingsOf } from './connect'
+import {
+	type ConnectionFailure,
+	connectionFailure,
+	connectSlot,
+	describeConnectionError,
+	imapClient,
+	type MailboxRow,
+	settingsOf,
+} from './connect'
 import { walkStructure } from './parse'
 import { bodiesFromSource, insertMessages, messageRow } from './store'
 
@@ -43,6 +51,22 @@ const FETCH_QUERY: FetchQueryObject = {
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+// Spreads retries out, so mailboxes on one server that failed together don't all come back in the same second
+const jitter = () => 0.75 + Math.random() * 0.5
+
+// First wait and longest wait before reconnecting, by kind of failure. Wrong passwords and servers that
+// don't answer are retried slowly: shared hosts ban an IP after about 10 failed logins an hour, and
+// knocking on a firewall that dropped us doesn't help.
+const RETRY: Record<ConnectionFailure, [number, number]> = {
+	auth: [15 * 60_000, 2 * 60 * 60_000],
+	timeout: [2 * 60_000, 30 * 60_000],
+	unreachable: [60_000, 30 * 60_000],
+	other: [5_000, 10 * 60_000],
+}
+
+// A timeout on settings that worked before is almost always a firewall on the mail server's side
+const BLOCKED =
+	"The server stopped answering. These settings worked before, so its firewall has probably blocked this Mailroom server's IP address. Ask the mail host to unblock it. Mailroom keeps retrying."
 
 type Task = { run: (client: ImapFlow) => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: unknown) => void }
 
@@ -68,6 +92,7 @@ export class MailboxSync {
 	private readonly log
 	private running: Promise<void> | null = null
 	private watchRetry = 0
+	private connectedOnce = false
 
 	constructor(public mailbox: MailboxRow) {
 		this.log = log.child({ mailbox: mailbox.address })
@@ -171,16 +196,24 @@ export class MailboxSync {
 	}
 
 	private async run() {
-		let backoff = 5_000
+		let failures = 0
 		while (!this.stopped) {
+			let connectedAt = 0
+			let kind: ConnectionFailure = 'other'
 			try {
 				await this.setStatus('connecting')
+				await connectSlot(this.mailbox.imapHost)
+				if (this.stopped) break
 				const client = imapClient(settingsOf(this.mailbox), `${this.mailbox.address}:ops`)
 				client.on('error', err => this.log.warn('ops connection error', { err }))
-				client.on('close', () => this.wake())
+				// Only the live connection wakes the loop: a close from a failed attempt would cut the wait short
+				client.on('close', () => {
+					if (this.ops === client) this.wake()
+				})
 				await client.connect()
 				this.ops = client
-				backoff = 5_000
+				connectedAt = Date.now()
+				this.connectedOnce = true
 				this.log.info('connected')
 				await this.setStatus('syncing')
 				await this.refreshFolders(client)
@@ -188,15 +221,19 @@ export class MailboxSync {
 				await this.loop(client)
 			} catch (err) {
 				if (this.stopped) break
-				const message = describeConnectionError(err)
-				this.log.warn('sync failed', { err, message })
+				if (!connectedAt) kind = connectionFailure(err)
+				const message =
+					kind === 'timeout' && (this.connectedOnce || this.mailbox.lastSyncAt) ? BLOCKED : describeConnectionError(err)
+				this.log.warn('sync failed', { err, message, kind })
 				await this.setStatus('error', message).catch(() => {})
 			}
 			this.ops?.close()
 			this.ops = null
 			if (this.stopped) break
-			await this.waitForWake(backoff)
-			backoff = Math.min(backoff * 2, 10 * 60_000)
+			// A connection that held for a while dropped normally: start the backoff over
+			failures = connectedAt && Date.now() - connectedAt > 5 * 60_000 ? 1 : failures + 1
+			const [first, longest] = RETRY[kind]
+			await this.waitForWake(Math.min(first * 2 ** (failures - 1), longest) * jitter())
 		}
 	}
 
@@ -249,7 +286,8 @@ export class MailboxSync {
 	// --- Watcher -------------------------------------------------------------------------------
 
 	private startWatcher() {
-		if (this.watch || this.stopped) return
+		// While ops is down the watcher waits: run() starts it again once ops reconnects
+		if (this.watch || this.stopped || !this.ops) return
 		const client = imapClient(settingsOf(this.mailbox), `${this.mailbox.address}:watch`)
 		this.watch = client
 		const markInbox = async () => {
@@ -269,14 +307,15 @@ export class MailboxSync {
 		client.on('close', () => {
 			if (this.watch === client) this.watch = null
 			if (this.stopped) return
-			// Reconnect with backoff; the 60 second inbox check covers the gap
-			this.watchRetry = Math.min(this.watchRetry + 1, 8)
-			setTimeout(() => this.startWatcher(), 2 ** this.watchRetry * 1000)
+			// Reconnect with backoff, 10 seconds up to 30 minutes; the 60 second inbox check covers the gap
+			this.watchRetry = Math.min(this.watchRetry + 1, 9)
+			setTimeout(() => this.startWatcher(), Math.min(2 ** this.watchRetry * 5_000, 30 * 60_000) * jitter())
 		})
-		client
-			.connect()
-			.then(() => client.mailboxOpen('INBOX', { readOnly: true }))
-			.then(() => {
+		connectSlot(this.mailbox.imapHost)
+			.then(async () => {
+				if (this.stopped || this.watch !== client) return
+				await client.connect()
+				await client.mailboxOpen('INBOX', { readOnly: true })
 				this.watchRetry = 0
 				this.log.debug('watching INBOX')
 			})

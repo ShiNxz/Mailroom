@@ -8,7 +8,9 @@ import { toast } from 'sonner'
 import { MailEditor } from '@/components/compose/Editor'
 import { api, refreshBootstrap } from '@/lib/api'
 
-type TestResult = { imap: { ok: boolean; error?: string }; smtp: { ok: boolean; error?: string } }
+// certHost: the host name the server's certificate is for, when that is the fix for the error
+type Check = { ok: boolean; error?: string; certHost?: string }
+type TestResult = { imap: Check; smtp: Check }
 
 const SECURITY: { id: Security; label: string }[] = [
 	{ id: 'tls', label: 'SSL/TLS' },
@@ -169,22 +171,23 @@ export function MailboxDialog({
 		}
 	}
 
-	const connection = () => ({
-		username: form.username,
-		imapHost: form.imapHost,
-		imapPort: Number(form.imapPort),
-		imapSecurity: form.imapSecurity,
-		smtpHost: form.smtpHost,
-		smtpPort: Number(form.smtpPort),
-		smtpSecurity: form.smtpSecurity,
+	const connectionOf = (f: typeof form) => ({
+		username: f.username,
+		imapHost: f.imapHost,
+		imapPort: Number(f.imapPort),
+		imapSecurity: f.imapSecurity,
+		smtpHost: f.smtpHost,
+		smtpPort: Number(f.smtpPort),
+		smtpSecurity: f.smtpSecurity,
 	})
+	const connection = () => connectionOf(form)
 
-	const runTest = async () => {
+	const runTest = async (f = form) => {
 		setBusy(true)
 		setTest(null)
 		try {
 			const r = await api<TestResult>('/admin/mailboxes/test', {
-				body: { ...connection(), password: form.password || undefined, mailboxId },
+				body: { ...connectionOf(f), password: f.password || undefined, mailboxId },
 			})
 			setTest(r)
 			return r
@@ -194,6 +197,23 @@ export function MailboxDialog({
 		} finally {
 			setBusy(false)
 		}
+	}
+
+	// Host names from a failed test's certificates, each a one-click fix
+	const certHosts = test
+		? [...new Set([test.imap, test.smtp].flatMap(c => (!c.ok && c.certHost ? [c.certHost] : [])))]
+		: []
+
+	const switchToCertHost = (host: string) => {
+		if (!test) return
+		const next = {
+			...form,
+			...(test.imap.certHost === host ? { imapHost: host } : {}),
+			...(test.smtp.certHost === host ? { smtpHost: host } : {}),
+		}
+		setForm(next)
+		if (editing || next.password) void runTest(next)
+		else setTest(null)
 	}
 
 	const save = async () => {
@@ -398,6 +418,18 @@ export function MailboxDialog({
 													<span className="text-muted">{test[k].ok ? 'connected' : test[k].error}</span>
 												</span>
 											</div>
+										))}
+										{certHosts.map(host => (
+											<Button
+												key={host}
+												size="sm"
+												variant="secondary"
+												className="mt-1 self-start"
+												onPress={() => switchToCertHost(host)}
+												isDisabled={busy}
+											>
+												Use {host}
+											</Button>
 										))}
 									</div>
 								)}

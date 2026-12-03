@@ -1,3 +1,6 @@
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
+import tls from 'node:tls'
 import type { Security } from '@mailroom/shared'
 import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
@@ -63,6 +66,24 @@ export function imapClient(s: ConnectionSettings, tag: string) {
 	})
 }
 
+// Shared-hosting firewalls (cPanel's CSF and the like) ban an IP that opens many connections in a short
+// time. New connections to one server are spaced out, keyed by IP since many mail.<domain> names point at
+// the same machine, so a worker restart no longer opens twenty connections in the same second.
+const CONNECT_GAP_MS = 2_000
+const nextConnect = new Map<string, number>()
+
+/** Waits for this process's turn to open a connection to `host`. */
+export async function connectSlot(host: string) {
+	const key = await lookup(host).then(
+		r => r.address,
+		() => host.toLowerCase(),
+	)
+	const now = Date.now()
+	const at = Math.max(now, nextConnect.get(key) ?? 0)
+	nextConnect.set(key, at + CONNECT_GAP_MS)
+	if (at > now) await new Promise(r => setTimeout(r, at - now))
+}
+
 export function smtpTransport(s: ConnectionSettings) {
 	return nodemailer.createTransport({
 		host: s.smtpHost,
@@ -92,21 +113,106 @@ function socketCode(message: string) {
 	return 'ESOCKET'
 }
 
+type ErrorLike = {
+	message?: string
+	code?: string
+	responseText?: string
+	authenticationFailed?: boolean
+	response?: string
+	cert?: PeerCertificate
+}
+type PeerCertificate = { subject?: { CN?: string | string[] }; subjectaltname?: string }
+
+const errorCode = (e: ErrorLike | undefined) => (e?.code === 'ESOCKET' ? socketCode(e.message ?? '') : e?.code)
+
+const isAuthError = (e: ErrorLike | undefined) =>
+	!!e?.authenticationFailed ||
+	/auth|credentials|login|535|password/i.test(`${e?.responseText ?? ''} ${e?.response ?? ''} ${e?.message ?? ''}`)
+
+/** "DNS:mail.example.com, DNS:*.example.com, IP Address:1.2.3.4" as a list of names */
+const certNames = (cert?: PeerCertificate) =>
+	(cert?.subjectaltname ?? '')
+		.split(',')
+		.map(n => n.trim().replace(/^(DNS|IP Address):/, ''))
+		.filter(Boolean)
+
+/** The one host name a certificate is for, when it names a single usable one (not a wildcard). */
+function certHostOf(cert?: PeerCertificate): string | null {
+	const names = certNames(cert)
+		.filter(n => !n.includes('*'))
+		.map(n => n.toLowerCase())
+	const cn = typeof cert?.subject?.CN === 'string' ? cert.subject.CN.toLowerCase() : null
+	if (cn && !cn.includes('*') && (!names.length || names.includes(cn))) return cn
+	return names.length === 1 ? (names[0] ?? null) : null
+}
+
+/** For a certificate issued to another host name: that host name, so the person can switch to it. */
+function certHostFromError(err: unknown) {
+	const e = err as ErrorLike | undefined
+	return errorCode(e) === 'ERR_TLS_CERT_ALTNAME_INVALID' ? certHostOf(e?.cert) : null
+}
+
+/**
+ * Shared hosts often serve one certificate for the server's own name (server1.example.net) on every
+ * mail.<domain> that points at them. Returns that name when the certificate on host:port is trusted
+ * but issued for another host, or null.
+ */
+export function certificateHostFor(host: string, port: number): Promise<string | null> {
+	return new Promise(resolve => {
+		// SNI can't carry an IP address (Bun throws for one)
+		const servername = isIP(host) ? undefined : host
+		let socket: tls.TLSSocket
+		try {
+			socket = tls.connect({ host, port, servername, rejectUnauthorized: false, minVersion: 'TLSv1.2' })
+		} catch {
+			return resolve(null)
+		}
+		const done = (value: string | null) => {
+			socket.destroy()
+			resolve(value)
+		}
+		socket.setTimeout(5000, () => done(null))
+		socket.once('error', () => done(null))
+		socket.once('secureConnect', () => {
+			// Node and Bun give the code as a string, the types say Error. Any other failure (self-signed,
+			// expired) means the certificate is not trusted for any name.
+			const failure = socket.authorizationError as unknown
+			const code = typeof failure === 'string' ? failure : (failure as { code?: string } | null)?.code
+			done(code === 'ERR_TLS_CERT_ALTNAME_INVALID' ? certHostOf(socket.getPeerCertificate()) : null)
+		})
+	})
+}
+
+/**
+ * What kind of failure an error is, for how long to wait before trying again: a wrong password or a
+ * server that doesn't answer is retried slowly.
+ */
+export type ConnectionFailure = 'auth' | 'timeout' | 'unreachable' | 'other'
+export function connectionFailure(err: unknown): ConnectionFailure {
+	const e = err as ErrorLike | undefined
+	if (isAuthError(e)) return 'auth'
+	switch (errorCode(e)) {
+		case 'ETIMEDOUT':
+		case 'CONNECT_TIMEOUT':
+		case 'GREETING_TIMEOUT':
+			return 'timeout'
+		case 'ECONNREFUSED':
+		case 'ECONNRESET':
+		case 'EHOSTUNREACH':
+		case 'ENETUNREACH':
+		case 'ENOTFOUND':
+		case 'EAI_AGAIN':
+			return 'unreachable'
+	}
+	return 'other'
+}
+
 /** Turns an IMAP/SMTP error into something a person can act on. */
 export function describeConnectionError(err: unknown): string {
-	const e = err as {
-		message?: string
-		code?: string
-		responseText?: string
-		authenticationFailed?: boolean
-		response?: string
-	}
-	if (
-		e?.authenticationFailed ||
-		/auth|credentials|login|535|password/i.test(`${e?.responseText ?? ''} ${e?.response ?? ''} ${e?.message ?? ''}`)
-	)
-		return `Sign-in was rejected${e.responseText ? `: ${e.responseText}` : ''}. Check the username and password (some providers need an app password).`
-	switch (e?.code === 'ESOCKET' ? socketCode(e.message ?? '') : e?.code) {
+	const e = err as ErrorLike | undefined
+	if (isAuthError(e))
+		return `Sign-in was rejected${e?.responseText ? `: ${e.responseText}` : ''}. Check the username and password (some providers need an app password).`
+	switch (errorCode(e)) {
 		case 'ENOTFOUND':
 		case 'EAI_AGAIN':
 		case 'EDNS':
@@ -115,16 +221,12 @@ export function describeConnectionError(err: unknown): string {
 			return 'The server refused the connection. Check the port.'
 		case 'ETIMEDOUT':
 		case 'CONNECT_TIMEOUT':
+		case 'GREETING_TIMEOUT':
 			return 'The server did not answer in time. Check the host, port and security setting.'
 		case 'CERT_HAS_EXPIRED':
 			return 'The server certificate has expired.'
 		case 'ERR_TLS_CERT_ALTNAME_INVALID': {
-			// "DNS:mail.example.com, DNS:*.example.com": say which names would work
-			const names = ((err as { cert?: { subjectaltname?: string } }).cert?.subjectaltname ?? '')
-				.split(',')
-				.map(n => n.trim().replace(/^(DNS|IP Address):/, ''))
-				.filter(Boolean)
-				.slice(0, 4)
+			const names = certNames(e?.cert).slice(0, 4)
 			return names.length
 				? `The server's certificate is for ${names.join(', ')}, not this host name. Use one of those as the host.`
 				: 'The server certificate does not match this host name. Use the host name the certificate was issued for.'
@@ -138,6 +240,12 @@ export function describeConnectionError(err: unknown): string {
 	return e?.responseText || e?.message || 'Unknown error'
 }
 
+/** A failed test, with the certificate's host name when that is the fix. */
+const failedTest = (err: unknown) => {
+	const certHost = certHostFromError(err)
+	return { ok: false as const, error: describeConnectionError(err), ...(certHost ? { certHost } : {}) }
+}
+
 export async function testImap(s: ConnectionSettings) {
 	const client = imapClient(s, `test:${s.username}`)
 	try {
@@ -145,7 +253,7 @@ export async function testImap(s: ConnectionSettings) {
 		const list = await client.list()
 		return { ok: true as const, folders: list.length }
 	} catch (err) {
-		return { ok: false as const, error: describeConnectionError(err) }
+		return failedTest(err)
 	} finally {
 		await client.logout().catch(() => client.close())
 	}
@@ -157,7 +265,7 @@ export async function testSmtp(s: ConnectionSettings) {
 		await transport.verify()
 		return { ok: true as const }
 	} catch (err) {
-		return { ok: false as const, error: describeConnectionError(err) }
+		return failedTest(err)
 	} finally {
 		transport.close()
 	}
